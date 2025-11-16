@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Smart Agri Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+/* ====== Body ====== */
+body {
+  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+  background: #e0f7fa;
+  margin: 0;
+  padding: 20px;
+}
+h1 {
+  text-align:center;
+  margin-bottom:30px;
+  color:#61ac35;
+}
+
+/* ====== Dashboard Grid ====== */
+.dashboard {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 20px;
+}
+
+/* ====== Cards ====== */
+.card {
+  background: linear-gradient(135deg, #ffffff, #b2dfdb);
+  padding: 20px;
+  border-radius: 15px;
+  box-shadow: 0 8px 20px rgba(0,0,0,0.15);
+  transition: transform 0.3s;
+}
+.card:hover {
+  transform: translateY(-5px);
+}
+h2 {
+  margin-top: 0;
+  color:#004d40;
+}
+
+/* ====== Inputs & Buttons ====== */
+.input-box, button {
+  padding: 10px;
+  margin: 5px 0;
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 8px;
+  border: 1px solid #004d40;
+}
+button {
+  background: #72e099;
+  color:white;
+  border:none;
+  font-weight: bold;
+  cursor:pointer;
+}
+button:hover {
+  background: #12fd74;
+}
+
+/* ====== Chatbot ====== */
+.chatbox {
+  height: 250px;
+  overflow-y: auto;
+  padding: 10px;
+  border: 2px solid #00796b;
+  border-radius: 10px;
+  background: #ffffff;
+}
+.chat-message {
+  margin: 6px 0;
+  padding: 10px 14px;
+  border-radius: 20px;
+  max-width: 90%;
+  word-wrap: break-word;
+}
+.user-msg { 
+  background: #c8e6c9; 
+  align-self: flex-end; 
+  text-align:left;
+}
+.bot-msg { 
+  background: #e0f2f1; 
+  text-align:left; 
+}
+.chat-container { display:flex; flex-direction:column; }
+
+/* ====== Responsive Charts ====== */
+canvas { background:#ffffff; border-radius:10px; padding:10px; }
+</style>
+</head>
+
+<body>
+
+<h1>🌾 SmartAgri – Stylish IoT Dashboard + AI ChatBot</h1>
+
+<div class="dashboard">
+
+  <!-- Sensor Cards -->
+  <div class="card">
+    <h2>🌡 Live Sensor Data</h2>
+    <p>Temperature: <span id="temp">--</span>°C</p>
+    <p>Humidity: <span id="hum">--</span>%</p>
+    <p>Soil Moisture: <span id="soil">--</span>%</p>
+    <p>pH Value: <span id="ph">--</span></p>
+    <p>Lamp Status: <span id="lamp">--</span></p>
+    <p><b>Prediction (7 Days):</b> <span id="p7">--</span></p>
+    <p><b>Prediction (30 Days):</b> <span id="p30">--</span></p>
+  </div>
+
+  <!-- Temperature Chart -->
+  <div class="card">
+    <h2>📈 Temperature Chart</h2>
+    <canvas id="tempChart"></canvas>
+  </div>
+
+  <!-- Soil Moisture Chart -->
+  <div class="card">
+    <h2>🌱 Soil Moisture Chart</h2>
+    <canvas id="soilChart"></canvas>
+  </div>
+
+  <!-- Fertilizer Calculator -->
+  <div class="card">
+    <h2>🧮 Fertilizer Calculator (AI)</h2>
+    <input type="number" id="cent" class="input-box" placeholder="Enter land area in cent">
+    <input type="number" id="acre" class="input-box" placeholder="Enter land area in acre">
+    <button onclick="calcFertilizer()">Calculate</button>
+    <p><b>Recommendation:</b> <span id="fresult">--</span></p>
+  </div>
+
+  <!-- Chatbot -->
+  <div class="card">
+    <h2>🤖 SmartAgri ChatBot</h2>
+    <div class="chatbox chat-container" id="chat"></div>
+    <input id="userInput" class="input-box" placeholder="Ask something...">
+    <button onclick="sendMsg()">Send</button>
+  </div>
+
+</div>
+
+<script>
+// =============================
+//  ThingSpeak CONFIG
+// =============================
+const CHANNEL_ID = 3165127;    
+const READ_KEY   = "78FFCEHGZK4XFDHH"; 
+
+// =============================
+//  FETCH LIVE DATA
+// =============================
+async function loadData() {
+  try {
+    const url = `https://api.thingspeak.com/channels/${CHANNEL_ID}/feeds.json?api_key=${READ_KEY}&results=1`;
+    const res = await fetch(url);
+    const data = await res.json();
+    const f = data.feeds[0];
+
+    document.getElementById("temp").innerText = f.field1 || "--";
+    document.getElementById("hum").innerText = f.field2 || "--";
+    document.getElementById("soil").innerText = f.field3 || "--";
+    document.getElementById("ph").innerText = f.field4 || "--";
+    document.getElementById("lamp").innerText = f.field5 || "--";
+    document.getElementById("p7").innerText = f.field6 || "--";
+    document.getElementById("p30").innerText = f.field7 || "--";
+  } catch(e) { console.log("Error fetching live data:", e); }
+}
+setInterval(loadData, 7000);
+loadData();
+
+// =============================
+//  CHARTS
+// =============================
+let tempChartObj, soilChartObj;
+async function loadChart(field, canvasID, label) {
+  try {
+    const url = `https://api.thingspeak.com/channels/${CHANNEL_ID}/fields/${field}.json?api_key=${READ_KEY}&results=40`;
+    const res = await fetch(url);
+    const data = await res.json();
+
+    const labels = data.feeds.map(x => x.created_at.substring(11,19));
+    const values = data.feeds.map(x => parseFloat(x[`field${field}`]) || 0);
+
+    const ctx = document.getElementById(canvasID).getContext('2d');
+
+    if (canvasID=="tempChart" && tempChartObj) tempChartObj.destroy();
+    if (canvasID=="soilChart" && soilChartObj) soilChartObj.destroy();
+
+    const chartObj = new Chart(ctx, {
+      type: 'line',
+      data: { labels: labels, datasets: [{ label: label, data: values, borderWidth: 2, borderColor:'#00796b', backgroundColor:'rgba(0,121,107,0.2)' }] },
+      options: { responsive:true }
+    });
+
+    if (canvasID=="tempChart") tempChartObj = chartObj;
+    if (canvasID=="soilChart") soilChartObj = chartObj;
+
+  } catch(e){ console.log("Error loading chart:", e); }
+}
+loadChart(1, "tempChart", "Temperature (°C)");
+loadChart(3, "soilChart", "Soil Moisture (%)");
+setInterval(() => { loadChart(1, "tempChart", "Temperature (°C)"); loadChart(3, "soilChart", "Soil Moisture (%)"); }, 7000);
+
+// =============================
+//  FERTILIZER CALCULATOR
+// =============================
+function calcFertilizer() {
+  let c = parseFloat(document.getElementById("cent").value);
+  let a = parseFloat(document.getElementById("acre").value);
+  let result = "";
+
+  if (!c && !a) { alert("Enter land area in cent or acre"); return; }
+
+  if (c && !isNaN(c) && c>0){
+    let ureaC = (c * 0.07).toFixed(2);
+    let liquidC = (c * 0.06).toFixed(2);
+    result += `${c} cent → ${ureaC} kg Urea OR ${liquidC} liter Organic Liquid<br>`;
+  }
+  if (a && !isNaN(a) && a>0){
+    let ureaA = (a * 35).toFixed(2);
+    let liquidA = (a * 30).toFixed(2);
+    result += `${a} acre → ${ureaA} kg Urea OR ${liquidA} liter Organic Liquid`;
+  }
+
+  document.getElementById("fresult").innerHTML = result;
+}
+
+// =============================
+//  FRIENDLY AI CHATBOT
+// =============================
+function sendMsg(){
+  let user = document.getElementById("userInput").value.trim();
+  if(!user) return;
+  let chat = document.getElementById("chat");
+  chat.innerHTML += `<div class="chat-message user-msg"><b>You:</b> ${user}</div>`;
+
+  let botReply = "Hi! I’m SmartAgri Bot 🌾. Ask me about fertilizer, soil, or crops!";
+
+  const ucase = user.toLowerCase();
+
+  if(ucase.includes("fertilizer") || ucase.includes("urea") || ucase.includes("organic")){
+    let centMatch = ucase.match(/(\d+)\s*cent/);
+    let acreMatch = ucase.match(/(\d+(\.\d+)?)\s*acre/);
+    if(centMatch){
+      let n = parseInt(centMatch[1]);
+      botReply = `For ${n} cent 🌱, I recommend ${(n*0.07).toFixed(2)}kg Urea OR ${(n*0.06).toFixed(2)} liter Organic Liquid. Happy farming!`;
+    } else if(acreMatch){
+      let n = parseFloat(acreMatch[1]);
+      botReply = `For ${n} acre 🌱, I recommend ${(n*35).toFixed(2)}kg Urea OR ${(n*30).toFixed(2)} liter Organic Liquid. Happy farming!`;
+    } else {
+      botReply = "Please tell me your land area in cent or acre, and I’ll give the fertilizer recommendation!";
+    }
+  }
+  else if(ucase.includes("soil") || ucase.includes("moisture") || ucase.includes("ph")){
+    botReply = "Monitoring soil moisture and pH is crucial 🌱. Keep soil moisture between 40-60% and pH around 6.5 for healthy crops.";
+  }
+  else if(ucase.includes("temperature") || ucase.includes("humidity")){
+    botReply = "Ideal temperature is 20-30°C and humidity 50-70% for most crops. Adjust watering if humidity is high!";
+  }
+  else if(ucase.includes("hello") || ucase.includes("hi") || ucase.includes("hey")){
+    botReply = "Hello farmer! 👋 Ask me anything about your farm, crops, or sensors.";
+  }
+  else{
+    botReply = "I’m SmartAgri Bot 🌾. I can help with fertilizer, soil, temperature, humidity, and crop tips!";
+  }
+
+  chat.innerHTML += `<div class="chat-message bot-msg"><b>Bot:</b> ${botReply}</div>`;
+  chat.scrollTop = chat.scrollHeight;
+  document.getElementById("userInput").value="";
+}
+</script>
+
+</body>
+</html>
